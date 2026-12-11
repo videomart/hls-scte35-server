@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin — Clientes SCTE-35</title>
+    <title>Entradas de transmissão — SCTE-35</title>
     <style>
         html, body { height: 100%; }
         body {
@@ -160,18 +160,24 @@
         dialog input { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
         dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
         .audit-table td { font-size: 12px; color: #bbb; white-space: nowrap; }
+        .sidebar-group { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #888; padding: 14px 20px 4px; }
+        .sidebar-client-id { font-size: 11px; color: #666; margin: -4px 0 6px; }
+        .cell-sub { font-size: 11px; margin-top: 2px; }
+        .cell-desc { font-size: 11px; color: #888; margin-top: 2px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; color: #999; }
+        .filter-row label { margin: 0; }
         .credentials-box { background: #0f2f1f; border: 1px solid #2ecc71; border-radius: 4px; padding: 12px; margin-top: 12px; font-size: 13px; }
     </style>
 </head>
 <body>
     <nav class="sidebar" id="sidebar">
-        <div class="sidebar-title">Interfaces por cliente</div>
+        <div class="sidebar-title">Entradas</div>
         <div id="sidebarBody"><div class="sidebar-empty">Carregando...</div></div>
     </nav>
 
     <div class="content">
     <div class="topbar">
-        <h1>Admin — Clientes SCTE-35</h1>
+        <h1>Entradas de transmissão</h1>
         <div class="user-chip" id="userChip"></div>
     </div>
 
@@ -179,26 +185,46 @@
         <div id="msg" class="msg"></div>
         <div class="form-row">
             <div>
-                <label for="username">Usuário</label>
-                <input id="username" placeholder="ex: videomart" autocomplete="off">
+                <label for="username">Identificador</label>
+                <input id="username" placeholder="ex: igreja-xpto" autocomplete="off">
+            </div>
+            <div>
+                <label for="displayName">Nome de exibição</label>
+                <input id="displayName" placeholder="ex: Igreja XPTO" autocomplete="off" maxlength="60">
+            </div>
+            <div>
+                <label for="group">Etiqueta (opcional)</label>
+                <input id="group" list="groupList" placeholder="ex: Igrejas" autocomplete="off" maxlength="30">
+                <datalist id="groupList"></datalist>
+            </div>
+        </div>
+        <div class="form-row">
+            <div style="flex:1; min-width:220px">
+                <label for="description">Descrição (opcional)</label>
+                <input id="description" style="width:100%; box-sizing:border-box" placeholder="ex: Culto de domingo, 19h" autocomplete="off" maxlength="200">
             </div>
             <div>
                 <label for="passphrase">Senha SRT (opcional, gera automática se vazio)</label>
                 <input id="passphrase" placeholder="mín. 10 caracteres" autocomplete="off">
             </div>
-            <button onclick="createClient()">Cadastrar cliente</button>
+            <button onclick="createClient()">Cadastrar entrada</button>
         </div>
         <div class="hint">
-            Usuário vira a URL pública (streaming.tvtupi.com.br/&lt;usuario&gt;) e recebe uma
-            porta SRT dedicada para transmissão. A senha é a passphrase SRT que o encoder usa.
+            O identificador vira a URL pública (streaming.tvtupi.com.br/&lt;identificador&gt;) e o nome do
+            path SRT, e <strong>não pode ser alterado depois</strong>. Nome, etiqueta e descrição podem ser
+            editados a qualquer momento. Cada entrada recebe uma porta SRT dedicada.
         </div>
         <div id="newClientBox"></div>
     </div>
 
     <div class="panel">
+        <div class="filter-row" id="filterRow" style="display:none">
+            <label for="groupFilter">Etiqueta:</label>
+            <select id="groupFilter"></select>
+        </div>
         <table>
             <thead>
-                <tr><th>Usuário</th><th>Senha SRT</th><th>Porta SRT</th><th>Criado em</th><th>URL pública</th><th></th></tr>
+                <tr><th>Entrada</th><th>Etiqueta</th><th>Senha SRT</th><th>Porta SRT</th><th>Criado em</th><th></th></tr>
             </thead>
             <tbody id="clientsBody">
                 <tr><td colspan="6">Carregando...</td></tr>
@@ -232,6 +258,23 @@
         </table>
     </div>
     </div>
+
+    <dialog id="infoDialog">
+        <form id="infoForm">
+            <h2 id="infoTitle"></h2>
+            <label for="infoName">Nome de exibição</label>
+            <input id="infoName" maxlength="60" autocomplete="off">
+            <label for="infoGroup">Etiqueta</label>
+            <input id="infoGroup" list="groupList" maxlength="30" placeholder="(nenhuma)" autocomplete="off">
+            <label for="infoDesc">Descrição</label>
+            <input id="infoDesc" maxlength="200" autocomplete="off">
+            <div class="msg" id="infoMsg"></div>
+            <div class="actions">
+                <button type="button" class="secondary" id="infoCancel">Cancelar</button>
+                <button type="submit">Salvar</button>
+            </div>
+        </form>
+    </dialog>
 
     <dialog id="pwDialog">
         <form id="pwForm">
@@ -284,7 +327,7 @@
         var ACTION_LABEL = {
             'login': 'Entrou', 'logout': 'Saiu', 'senha.propria': 'Alterou a própria senha',
             'usuario.criar': 'Criou usuário', 'usuario.editar': 'Editou usuário', 'usuario.remover': 'Removeu usuário',
-            'entrada.criar': 'Criou entrada', 'entrada.senha': 'Alterou senha da entrada', 'entrada.remover': 'Removeu entrada'
+            'entrada.criar': 'Criou entrada', 'entrada.editar': 'Editou entrada', 'entrada.senha': 'Alterou senha da entrada', 'entrada.remover': 'Removeu entrada'
         };
 
         function showBoxMsg(el, text, type) {
@@ -445,88 +488,170 @@
             return '•'.repeat(Math.min(pass.length, 12));
         }
 
-        // Domínio do outro pipeline (nginx-rtmp, ingest RTMP legado, serviço
-        // separado do scte-monitor/SRT) -- mesmo host desta página, trocando
-        // só o subdomínio "streaming" por "rtmp" (streaming.tvtupi.com.br ->
-        // rtmp.tvtupi.com.br). Funciona em produção; em dev local sem esse
-        // padrão de subdomínio, o link fica com o host errado (aceitável,
-        // não há RTMP local dedicado por cliente hoje).
-        function rtmpOrigin() {
-            var host = window.location.hostname.replace(/^streaming\./, 'rtmp.');
-            return window.location.protocol + '//' + host;
+        function noGroup(c) { return !c.group; }
+
+        function groupsOf(list) {
+            var seen = {}, out = [];
+            list.forEach(function (c) {
+                if (c.group && !seen[c.group.toLowerCase()]) { seen[c.group.toLowerCase()] = 1; out.push(c.group); }
+            });
+            return out.sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });
+        }
+
+        function sidebarClient(c, origin) {
+            return '<div class="sidebar-client">' +
+                '<div class="sidebar-client-name">' + esc(c.displayName) + '</div>' +
+                (c.displayName !== c.username ? '<div class="sidebar-client-id">' + esc(c.username) + '</div>' : '') +
+                '<div class="sidebar-links">' +
+                '<a class="sidebar-link" href="' + origin + '/' + c.username + '" target="_blank">' +
+                '<span class="ico">📊</span>Monitor SCTE-35</a>' +
+                '<a class="sidebar-link" href="' + origin + '/player/' + c.username + '" target="_blank">' +
+                '<span class="ico">▶</span>Player</a>' +
+                '<a class="sidebar-link" href="' + origin + '/hls-live/' + c.username + '/index.m3u8" target="_blank">' +
+                '<span class="ico">📄</span>Arquivo HLS (.m3u8)</a>' +
+                '</div></div>';
         }
 
         function renderSidebar(list) {
             if (list.length === 0) {
-                sidebarBody.innerHTML = '<div class="sidebar-empty">Nenhum cliente cadastrado ainda.</div>';
+                sidebarBody.innerHTML = '<div class="sidebar-empty">Nenhuma entrada cadastrada ainda.</div>';
                 return;
             }
             var origin = window.location.origin;
-            var rtmpBase = rtmpOrigin();
-            sidebarBody.innerHTML = list.map(function (c) {
-                var monitorUrl = origin + '/' + c.username;
-                var playerUrl = origin + '/player/' + c.username;
-                var hlsFileUrl = origin + '/hls-live/' + c.username + '/index.m3u8';
-                var rtmpHlsUrl = rtmpBase + '/hls/' + c.username + '.m3u8';
-                var rtmpPlayerUrl = rtmpBase + '/rtmp-player/' + c.username;
-                return '<div class="sidebar-client">' +
-                    '<div class="sidebar-client-name">' + c.username + '</div>' +
-                    '<div class="sidebar-links">' +
-                    '<a class="sidebar-link" href="' + monitorUrl + '" target="_blank">' +
-                    '<span class="ico">📊</span>Monitor SCTE-35</a>' +
-                    '<a class="sidebar-link" href="' + playerUrl + '" target="_blank">' +
-                    '<span class="ico">▶</span>Player</a>' +
-                    '<a class="sidebar-link" href="' + hlsFileUrl + '" target="_blank">' +
-                    '<span class="ico">📄</span>Arquivo HLS (.m3u8)</a>' +
-                    '<div class="sidebar-links-divider"></div>' +
-                    '<a class="sidebar-link" href="' + rtmpHlsUrl + '" target="_blank">' +
-                    '<span class="ico">📄</span>Streaming RTMP (.m3u8)</a>' +
-                    '<a class="sidebar-link" href="' + rtmpPlayerUrl + '" target="_blank">' +
-                    '<span class="ico">▶</span>Player RTMP</a>' +
-                    '</div></div>';
-            }).join('');
+            var groups = groupsOf(list);
+            if (groups.length === 0) {
+                sidebarBody.innerHTML = list.map(function (c) { return sidebarClient(c, origin); }).join('');
+                return;
+            }
+            var html = '';
+            groups.forEach(function (g) {
+                html += '<div class="sidebar-group">' + esc(g) + '</div>' +
+                    list.filter(function (c) { return c.group === g; }).map(function (c) { return sidebarClient(c, origin); }).join('');
+            });
+            var rest = list.filter(noGroup);
+            if (rest.length) {
+                html += '<div class="sidebar-group">Sem etiqueta</div>' + rest.map(function (c) { return sidebarClient(c, origin); }).join('');
+            }
+            sidebarBody.innerHTML = html;
         }
+
+        var allClients = [];
+        var groupFilterEl = document.getElementById('groupFilter');
+
+        function refreshGroupUi(list) {
+            var groups = groupsOf(list);
+            document.getElementById('groupList').innerHTML = groups.map(function (g) { return '<option value="' + esc(g) + '">'; }).join('');
+            var cur = groupFilterEl.value;
+            groupFilterEl.innerHTML = '<option value="">Todas</option>' +
+                (list.some(noGroup) && groups.length ? '<option value="__none__">Sem etiqueta</option>' : '') +
+                groups.map(function (g) { return '<option value="' + esc(g) + '">' + esc(g) + '</option>'; }).join('');
+            var exists = Array.prototype.some.call(groupFilterEl.options, function (o) { return o.value === cur; });
+            groupFilterEl.value = exists ? cur : '';
+            document.getElementById('filterRow').style.display = groups.length ? '' : 'none';
+        }
+
+        function matchesFilter(c) {
+            var f = groupFilterEl.value;
+            if (!f) return true;
+            return f === '__none__' ? !c.group : c.group === f;
+        }
+
+        function renderClientsTable() {
+            var list = allClients.filter(matchesFilter);
+            if (allClients.length === 0) {
+                clientsBody.innerHTML = '<tr><td colspan="6">Nenhuma entrada cadastrada ainda.</td></tr>';
+                return;
+            }
+            if (list.length === 0) {
+                clientsBody.innerHTML = '<tr><td colspan="6">Nenhuma entrada com essa etiqueta.</td></tr>';
+                return;
+            }
+            clientsBody.innerHTML = '';
+            list.forEach(function (c) {
+                var tr = document.createElement('tr');
+                var url = window.location.origin + '/' + c.username;
+                tr.innerHTML =
+                    '<td><strong>' + esc(c.displayName) + '</strong>' +
+                    '<div class="cell-sub"><a href="' + url + '" target="_blank" title="' + url + '" style="color:#4ee08a">/' + c.username + '</a></div>' +
+                    (c.description ? '<div class="cell-desc" title="' + esc(c.description) + '">' + esc(c.description) + '</div>' : '') + '</td>' +
+                    '<td>' + (c.group ? '<span class="badge">' + esc(c.group) + '</span>' : '<span style="color:#555">—</span>') + '</td>' +
+                    '<td><div class="passphrase-cell">' +
+                    '<span class="passphrase-value" data-pass="' + esc(c.passphrase) + '" data-visible="false">' +
+                    maskPassphrase(c.passphrase) + '</span>' +
+                    '<button class="icon-btn toggle-pass" data-user="' + c.username + '" title="Mostrar/ocultar senha">👁</button>' +
+                    '</div></td>' +
+                    '<td>' + (c.srtPort || '—') + '</td>' +
+                    '<td style="white-space:nowrap">' + fmtDate(c.createdAt) + '</td>' +
+                    '<td class="actions">' +
+                    '<button class="icon-btn edit-info" data-user="' + c.username + '" title="Editar nome, etiqueta e descrição">✎</button>' +
+                    '<button class="icon-btn edit-pass" data-user="' + c.username + '" title="Alterar senha SRT">🔑</button>' +
+                    '<button class="icon-btn remove-client" data-user="' + c.username + '" title="Remover entrada">🗑</button>' +
+                    '</td>';
+                clientsBody.appendChild(tr);
+            });
+            Array.prototype.forEach.call(clientsBody.querySelectorAll('button.remove-client'), function (btn) {
+                btn.addEventListener('click', function () { removeClient(btn.dataset.user); });
+            });
+            Array.prototype.forEach.call(clientsBody.querySelectorAll('button.toggle-pass'), function (btn) {
+                btn.addEventListener('click', function () { togglePassphrase(btn); });
+            });
+            Array.prototype.forEach.call(clientsBody.querySelectorAll('button.edit-pass'), function (btn) {
+                btn.addEventListener('click', function () { editPassphrase(btn.dataset.user); });
+            });
+            Array.prototype.forEach.call(clientsBody.querySelectorAll('button.edit-info'), function (btn) {
+                btn.addEventListener('click', function () { openInfo(btn.dataset.user); });
+            });
+        }
+
+        groupFilterEl.addEventListener('change', renderClientsTable);
 
         function loadClients() {
             fetch('/admin/api/clients')
                 .then(function (r) { return r.json(); })
                 .then(function (list) {
+                    allClients = list;
+                    refreshGroupUi(list);
                     renderSidebar(list);
-                    if (list.length === 0) {
-                        clientsBody.innerHTML = '<tr><td colspan="6">Nenhum cliente cadastrado ainda.</td></tr>';
-                        return;
-                    }
-                    clientsBody.innerHTML = '';
-                    list.forEach(function (c) {
-                        var tr = document.createElement('tr');
-                        var url = window.location.origin + '/' + c.username;
-                        tr.innerHTML =
-                            '<td>' + c.username + '</td>' +
-                            '<td><div class="passphrase-cell">' +
-                            '<span class="passphrase-value" data-pass="' + c.passphrase + '" data-visible="false">' +
-                            maskPassphrase(c.passphrase) + '</span>' +
-                            '<button class="icon-btn toggle-pass" data-user="' + c.username + '" title="Mostrar/ocultar senha">👁</button>' +
-                            '</div></td>' +
-                            '<td>' + (c.srtPort || '—') + '</td>' +
-                            '<td style="white-space:nowrap">' + fmtDate(c.createdAt) + '</td>' +
-                            '<td><a href="' + url + '" target="_blank" title="' + url + '" style="color:#4ee08a">/' + c.username + '</a></td>' +
-                            '<td class="actions">' +
-                            '<button class="icon-btn edit-pass" data-user="' + c.username + '" title="Editar senha">✎</button>' +
-                            '<button class="icon-btn remove-client" data-user="' + c.username + '" title="Remover cliente">🗑</button>' +
-                            '</td>';
-                        clientsBody.appendChild(tr);
-                    });
-                    Array.prototype.forEach.call(clientsBody.querySelectorAll('button.remove-client'), function (btn) {
-                        btn.addEventListener('click', function () { removeClient(btn.dataset.user); });
-                    });
-                    Array.prototype.forEach.call(clientsBody.querySelectorAll('button.toggle-pass'), function (btn) {
-                        btn.addEventListener('click', function () { togglePassphrase(btn); });
-                    });
-                    Array.prototype.forEach.call(clientsBody.querySelectorAll('button.edit-pass'), function (btn) {
-                        btn.addEventListener('click', function () { editPassphrase(btn.dataset.user); });
-                    });
+                    renderClientsTable();
+                    if (me && me.canManageUsers) loadAudit();
                 });
         }
+
+        // Edição de nome, etiqueta e descrição (o identificador não muda).
+        var infoTarget = null;
+        var infoDialog = document.getElementById('infoDialog');
+        function openInfo(username) {
+            var c = allClients.filter(function (x) { return x.username === username; })[0];
+            if (!c) return;
+            infoTarget = username;
+            document.getElementById('infoTitle').textContent = 'Editar "' + username + '"';
+            document.getElementById('infoName').value = c.displayName;
+            document.getElementById('infoGroup').value = c.group;
+            document.getElementById('infoDesc').value = c.description;
+            document.getElementById('infoMsg').className = 'msg';
+            infoDialog.showModal();
+        }
+        document.getElementById('infoCancel').addEventListener('click', function () { infoDialog.close(); });
+        document.getElementById('infoForm').addEventListener('submit', function (e) {
+            e.preventDefault();
+            fetch('/admin/api/clients/' + encodeURIComponent(infoTarget) + '/info', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    displayName: document.getElementById('infoName').value,
+                    group: document.getElementById('infoGroup').value,
+                    description: document.getElementById('infoDesc').value
+                })
+            })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    if (!res.ok) { showBoxMsg(document.getElementById('infoMsg'), res.data.error || 'Erro ao salvar.', 'error'); return; }
+                    infoDialog.close();
+                    showMsg('Entrada "' + infoTarget + '" atualizada.', 'success');
+                    loadClients();
+                })
+                .catch(function () { showBoxMsg(document.getElementById('infoMsg'), 'Erro de rede.', 'error'); });
+        });
 
         function togglePassphrase(btn) {
             var span = btn.previousElementSibling;
@@ -563,17 +688,24 @@
             fetch('/admin/api/clients', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username: username, passphrase: passphrase || undefined })
+                body: JSON.stringify({
+                    username: username,
+                    passphrase: passphrase || undefined,
+                    displayName: document.getElementById('displayName').value,
+                    group: document.getElementById('group').value,
+                    description: document.getElementById('description').value
+                })
             })
                 .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
                 .then(function (res) {
                     if (!res.ok) {
-                        showMsg(res.data.error || 'Erro ao cadastrar cliente.', 'error');
+                        showMsg(res.data.error || 'Erro ao cadastrar entrada.', 'error');
                         return;
                     }
-                    showMsg('Cliente "' + res.data.username + '" cadastrado com sucesso.', 'success');
-                    document.getElementById('username').value = '';
-                    document.getElementById('passphrase').value = '';
+                    showMsg('Entrada "' + res.data.displayName + '" cadastrada com sucesso.', 'success');
+                    ['username', 'displayName', 'group', 'description', 'passphrase'].forEach(function (id) {
+                        document.getElementById(id).value = '';
+                    });
                     var url = window.location.origin + '/' + res.data.username;
                     newClientBox.innerHTML =
                         '<div class="credentials-box">' +
@@ -584,11 +716,11 @@
                         '</div>';
                     loadClients();
                 })
-                .catch(function () { showMsg('Erro de rede ao cadastrar cliente.', 'error'); });
+                .catch(function () { showMsg('Erro de rede ao cadastrar entrada.', 'error'); });
         }
 
         function removeClient(username) {
-            if (!confirm('Remover o cliente "' + username + '"? Isso encerra a transmissão dele.')) return;
+            if (!confirm('Remover a entrada "' + username + '"? Isso encerra a transmissão dela.')) return;
             fetch('/admin/api/clients/' + encodeURIComponent(username), { method: 'DELETE' })
                 .then(function () { loadClients(); });
         }

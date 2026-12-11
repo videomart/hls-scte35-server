@@ -19,7 +19,11 @@ const USERNAME_RE = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/;
 const SRT_PORT_BASE = Number(process.env.SRT_PORT_BASE || 8900);
 const SRT_PORT_MAX = Number(process.env.SRT_PORT_MAX || 8930);
 
-let clients = new Map(); // username -> { username, passphrase, srtPort, createdAt }
+// username -> { username, passphrase, srtPort, createdAt, displayName, description, group }
+// `username` é o identificador técnico (path SRT/HLS, streamid e URL pública) e
+// nunca muda depois de criado: alterá-lo derrubaria o encoder. Nome de exibição,
+// descrição e etiqueta (uma por entrada) são livres e editáveis.
+let clients = new Map();
 
 function allocPort() {
   const used = new Set([...clients.values()].map((c) => c.srtPort).filter(Boolean));
@@ -61,15 +65,57 @@ function generatePassphrase() {
   return crypto.randomBytes(12).toString('base64url'); // 16 chars
 }
 
-// Inclui a passphrase -- só chamado atrás de auth do painel admin
-// (checkBasicAuth em server.js), não é exposto em nenhuma rota pública.
+// Inclui a passphrase -- só chamado atrás de login do painel admin (sessão em
+// server.js), não é exposto em nenhuma rota pública.
 function list() {
-  return Array.from(clients.values()).map(({ username, passphrase, srtPort, createdAt }) => ({
-    username,
-    passphrase,
-    srtPort,
-    createdAt,
+  return Array.from(clients.values()).map((c) => ({
+    username: c.username,
+    passphrase: c.passphrase,
+    srtPort: c.srtPort,
+    createdAt: c.createdAt,
+    displayName: c.displayName || c.username, // registros antigos não têm nome
+    description: c.description || '',
+    group: c.group || '',
   }));
+}
+
+const MAX_NAME = 60;
+const MAX_DESCRIPTION = 200;
+const MAX_GROUP = 30;
+
+function cleanText(value, max, label) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  if (text.length > max) {
+    throw new Error(`${label} muito longo(a) (máximo ${max} caracteres).`);
+  }
+  return text;
+}
+
+// Etiqueta: se já existe outra com a mesma grafia ignorando maiúsculas, adota a
+// existente ("igrejas" vira "Igrejas"), evitando etiquetas duplicadas.
+function normalizeGroup(value, exceptUsername) {
+  const group = cleanText(value, MAX_GROUP, 'Etiqueta');
+  if (!group) return '';
+  for (const c of clients.values()) {
+    if (c.username !== exceptUsername && c.group && c.group.toLowerCase() === group.toLowerCase()) {
+      return c.group;
+    }
+  }
+  return group;
+}
+
+function cleanInfo(username, info, current) {
+  const out = {};
+  if (info.displayName !== undefined) {
+    out.displayName = cleanText(info.displayName, MAX_NAME, 'Nome') || username;
+  } else if (!current) {
+    out.displayName = username;
+  }
+  if (info.description !== undefined) out.description = cleanText(info.description, MAX_DESCRIPTION, 'Descrição');
+  else if (!current) out.description = '';
+  if (info.group !== undefined) out.group = normalizeGroup(info.group, username);
+  else if (!current) out.group = '';
+  return out;
 }
 
 function get(username) {
@@ -87,17 +133,19 @@ function validatePassphrase(passphrase) {
   }
 }
 
-function create(username, passphrase) {
+function create(username, passphrase, info = {}) {
   validateUsername(username);
   if (clients.has(username)) {
-    throw new Error(`Usuário "${username}" já existe.`);
+    throw new Error(`O identificador "${username}" já existe.`);
   }
   if (passphrase) validatePassphrase(passphrase);
+  const meta = cleanInfo(username, info, null);
   const record = {
     username,
     passphrase: passphrase || generatePassphrase(),
     srtPort: allocPort(),
     createdAt: new Date().toISOString(),
+    ...meta,
   };
   clients.set(username, record);
   persist();
@@ -108,6 +156,17 @@ function remove(username) {
   const existed = clients.delete(username);
   if (existed) persist();
   return existed;
+}
+
+// Atualiza só nome, descrição e etiqueta -- não mexe em senha nem em porta.
+function updateInfo(username, info) {
+  const record = clients.get(username);
+  if (!record) {
+    throw new Error(`Entrada "${username}" não encontrada.`);
+  }
+  Object.assign(record, cleanInfo(username, info, record));
+  persist();
+  return record;
 }
 
 function updatePassphrase(username, passphrase) {
@@ -140,4 +199,4 @@ for (const c of clients.values()) {
 }
 if (migratedOnLoad) persist();
 
-module.exports = { list, get, create, remove, updatePassphrase, generatePassphrase, validateUsername };
+module.exports = { list, get, create, remove, updateInfo, updatePassphrase, generatePassphrase, validateUsername };

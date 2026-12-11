@@ -661,7 +661,9 @@ async function handleAdminApi(req, res, urlPath) {
   if (urlPath === '/admin/api/clients' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
-      const record = clients.create(body.username, body.passphrase);
+      const record = clients.create(body.username, body.passphrase, {
+        displayName: body.displayName, description: body.description, group: body.group,
+      });
       try {
         await mediamtxApi.addOrReplacePath(record.username, record.passphrase);
       } catch (mtxErr) {
@@ -672,10 +674,26 @@ async function handleAdminApi(req, res, urlPath) {
       auth.audit(session, 'entrada.criar', record.username, ip);
       sendJson(res, 201, {
         username: record.username,
+        displayName: record.displayName,
         passphrase: record.passphrase,
         srtPort: record.srtPort,
         createdAt: record.createdAt,
       });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return true;
+  }
+
+  // Nome, descrição e etiqueta da entrada (o identificador técnico não muda).
+  const infoMatch = urlPath.match(/^\/admin\/api\/clients\/([^/]+)\/info$/);
+  if (infoMatch && req.method === 'PATCH') {
+    const username = decodeURIComponent(infoMatch[1]);
+    try {
+      const body = await readJsonBody(req);
+      clients.updateInfo(username, body);
+      auth.audit(session, 'entrada.editar', username, ip);
+      sendJson(res, 200, clients.list().find((c) => c.username === username));
     } catch (err) {
       sendJson(res, 400, { error: err.message });
     }

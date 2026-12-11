@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const clients = require('./clients');
 const mediamtxApi = require('./mediamtx-api');
+const auth = require('./auth');
 
 const HTTP_PORT = process.env.HTTP_PORT || 8095;
 // Host:porta do MediaMTX (rede interna Docker) para SRT local (relay de
@@ -22,10 +23,9 @@ const MAX_HISTORY = 100;
 // a metade mais recente (checado a cada gravação, custo desprezível).
 const MAX_LOG_BYTES = 2 * 1024 * 1024; // 2MB
 
-// Credenciais do painel administrativo (cadastro de clientes) -- distintas
-// da antiga auth da página de visualização, que agora é pública.
-const ADMIN_USER = process.env.ADMIN_USER || '';
-const ADMIN_PASS = process.env.ADMIN_PASS || '';
+// Usuários do painel (super/admin/operador), sessões e auditoria: ver auth.js.
+// ADMIN_USER/ADMIN_PASS definem o super (suporte Videomart), oculto no painel.
+auth.init();
 
 fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
@@ -356,25 +356,6 @@ function stopCueDetector(username) {
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ADMIN_DIR = path.join(__dirname, 'admin');
 
-function timingSafeEqual(a, b) {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function checkBasicAuth(req, res, user, pass, realm) {
-  if (!user || !pass) return true; // auth desligada (dev local sem credenciais configuradas)
-
-  const header = req.headers.authorization || '';
-  const expected = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
-  if (header && timingSafeEqual(header, expected)) return true;
-
-  res.writeHead(401, { 'WWW-Authenticate': `Basic realm="${realm}"` });
-  res.end('Autenticação necessária');
-  return false;
-}
-
 const HLS_PROXY_PREFIX = '/hls-live/';
 
 // Formata um Date no formato de EXT-X-DATERANGE (ISO8601 com milissegundos).
@@ -577,10 +558,100 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-// --- Endpoints do painel admin (cadastro de clientes), protegidos por
-// Basic Auth com credenciais de administrador. ---
+function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || '';
+}
+
+// --- Endpoints do painel admin, protegidos por sessão (login em /admin/login). ---
 async function handleAdminApi(req, res, urlPath) {
-  if (!checkBasicAuth(req, res, ADMIN_USER, ADMIN_PASS, 'scte-monitor-admin')) return true;
+  const ip = clientIp(req);
+
+  if (urlPath === '/admin/api/login' && req.method === 'POST') {
+    if (!auth.sameOrigin(req)) { sendJson(res, 403, { error: 'Origem não permitida.' }); return true; }
+    try {
+      const body = await readJsonBody(req);
+      const result = auth.login(body.username, body.password, ip);
+      if (result.error) { sendJson(res, result.status, { error: result.error }); return true; }
+      auth.audit(result.user, 'login', null, ip);
+      res.setHeader('Set-Cookie', auth.sessionCookie(req, result.user));
+      sendJson(res, 200, { username: result.user.username, name: result.user.name, role: result.user.role });
+    } catch (err) {
+      sendJson(res, 400, { error: 'Requisição inválida.' });
+    }
+    return true;
+  }
+
+  const session = auth.getSession(req);
+  if (!session) {
+    sendJson(res, 401, { error: 'Sessão expirada. Faça login novamente.' });
+    return true;
+  }
+  if (req.method !== 'GET' && !auth.sameOrigin(req)) {
+    sendJson(res, 403, { error: 'Origem não permitida.' });
+    return true;
+  }
+
+  if (urlPath === '/admin/api/logout' && req.method === 'POST') {
+    auth.audit(session, 'logout', null, ip);
+    res.setHeader('Set-Cookie', auth.clearCookie(req));
+    sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (urlPath === '/admin/api/me' && req.method === 'GET') {
+    sendJson(res, 200, { ...session, canManageUsers: auth.canManage(session) });
+    return true;
+  }
+
+  if (urlPath === '/admin/api/me/password' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const user = auth.changeOwnPassword(session, body.current, body.next);
+      auth.audit(session, 'senha.propria', session.username, ip);
+      res.setHeader('Set-Cookie', auth.sessionCookie(req, user)); // mantém esta sessão válida
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, err.status || 400, { error: err.message });
+    }
+    return true;
+  }
+
+  if (urlPath === '/admin/api/users' || urlPath.startsWith('/admin/api/users/')) {
+    const target = urlPath === '/admin/api/users' ? null : decodeURIComponent(urlPath.slice('/admin/api/users/'.length));
+    try {
+      if (!target && req.method === 'GET') {
+        sendJson(res, 200, auth.listUsers(session));
+      } else if (!target && req.method === 'POST') {
+        const created = auth.createUser(session, await readJsonBody(req));
+        auth.audit(session, 'usuario.criar', created.username, ip, created.role);
+        sendJson(res, 201, created);
+      } else if (target && req.method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const updated = auth.updateUser(session, target, body);
+        auth.audit(session, 'usuario.editar', target, ip, body.password ? 'senha alterada' : undefined);
+        sendJson(res, 200, updated);
+      } else if (target && req.method === 'DELETE') {
+        auth.deleteUser(session, target);
+        auth.audit(session, 'usuario.remover', target, ip);
+        sendJson(res, 200, { ok: true });
+      } else {
+        sendJson(res, 405, { error: 'Método não permitido.' });
+      }
+    } catch (err) {
+      sendJson(res, err.status || 400, { error: err.message });
+    }
+    return true;
+  }
+
+  if (urlPath === '/admin/api/audit' && req.method === 'GET') {
+    try {
+      sendJson(res, 200, auth.readAudit(session, 100));
+    } catch (err) {
+      sendJson(res, err.status || 400, { error: err.message });
+    }
+    return true;
+  }
 
   if (urlPath === '/admin/api/clients' && req.method === 'GET') {
     sendJson(res, 200, clients.list());
@@ -598,6 +669,7 @@ async function handleAdminApi(req, res, urlPath) {
         throw mtxErr;
       }
       startCueDetector(record.username);
+      auth.audit(session, 'entrada.criar', record.username, ip);
       sendJson(res, 201, {
         username: record.username,
         passphrase: record.passphrase,
@@ -621,6 +693,7 @@ async function handleAdminApi(req, res, urlPath) {
       // reiniciar com a nova, senão o TVPlay nunca mais consegue conectar.
       await stopCueDetector(username);
       startCueDetector(username);
+      auth.audit(session, 'entrada.senha', username, ip);
       sendJson(res, 200, { username: record.username, passphrase: record.passphrase, srtPort: record.srtPort });
     } catch (err) {
       sendJson(res, 400, { error: err.message });
@@ -635,6 +708,7 @@ async function handleAdminApi(req, res, urlPath) {
       await stopCueDetector(username);
       await mediamtxApi.deletePath(username);
       const removed = clients.remove(username);
+      if (removed) auth.audit(session, 'entrada.remover', username, ip);
       sendJson(res, removed ? 200 : 404, { ok: removed });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
@@ -649,15 +723,15 @@ const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, 'http://internal');
   const urlPath = urlObj.pathname;
 
-  if (urlPath === '/admin' || urlPath === '/admin/') {
-    if (!checkBasicAuth(req, res, ADMIN_USER, ADMIN_PASS, 'scte-monitor-admin')) return;
-    serveFile(ADMIN_DIR, '/index.html', req, res);
+  if (urlPath === '/admin/login') {
+    if (auth.getSession(req)) { res.writeHead(302, { Location: '/admin' }); res.end(); return; }
+    serveFile(ADMIN_DIR, '/login.html', req, res);
     return;
   }
 
-  if (urlPath === '/admin/fluxo.html') {
-    if (!checkBasicAuth(req, res, ADMIN_USER, ADMIN_PASS, 'scte-monitor-admin')) return;
-    serveFile(ADMIN_DIR, '/fluxo.html', req, res);
+  if (urlPath === '/admin' || urlPath === '/admin/' || urlPath === '/admin/fluxo.html') {
+    if (!auth.getSession(req)) { res.writeHead(302, { Location: '/admin/login' }); res.end(); return; }
+    serveFile(ADMIN_DIR, urlPath === '/admin/fluxo.html' ? '/fluxo.html' : '/index.html', req, res);
     return;
   }
 

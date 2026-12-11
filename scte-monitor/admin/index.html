@@ -143,6 +143,23 @@
         .msg.error { background: #e74c3c33; color: #ff6b5e; display: block; }
         .msg.success { background: #2ecc7133; color: #4ee08a; display: block; }
         .hint { font-size: 12px; color: #777; margin-top: 4px; }
+        select {
+            background: #262626; border: 1px solid #333; color: white;
+            padding: 8px 10px; border-radius: 4px; font-size: 14px;
+        }
+        button.secondary { background: #333; }
+        button.secondary:hover { background: #444; }
+        h2 { font-size: 15px; margin: 0 0 12px; color: #ddd; }
+        .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+        .topbar h1 { margin: 0; }
+        .user-chip { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #bbb; white-space: nowrap; }
+        .user-chip a { color: #4aa3ff; cursor: pointer; text-decoration: none; }
+        .badge { font-size: 11px; background: #2a2a2a; color: #aaa; padding: 2px 8px; border-radius: 10px; }
+        dialog { background: #1e1e1e; color: white; border: 1px solid #333; border-radius: 8px; padding: 22px; width: 320px; }
+        dialog::backdrop { background: rgba(0,0,0,0.65); }
+        dialog input { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+        dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+        .audit-table td { font-size: 12px; color: #bbb; white-space: nowrap; }
         .credentials-box { background: #0f2f1f; border: 1px solid #2ecc71; border-radius: 4px; padding: 12px; margin-top: 12px; font-size: 13px; }
     </style>
 </head>
@@ -153,7 +170,10 @@
     </nav>
 
     <div class="content">
-    <h1>Admin — Clientes SCTE-35</h1>
+    <div class="topbar">
+        <h1>Admin — Clientes SCTE-35</h1>
+        <div class="user-chip" id="userChip"></div>
+    </div>
 
     <div class="panel">
         <div id="msg" class="msg"></div>
@@ -185,7 +205,47 @@
             </tbody>
         </table>
     </div>
+
+    <div class="panel" id="usersPanel" style="display:none">
+        <h2>Usuários do painel</h2>
+        <div id="usersMsg" class="msg"></div>
+        <div class="form-row">
+            <div><label for="uUsername">Usuário</label><input id="uUsername" placeholder="ex: maria" autocomplete="off"></div>
+            <div><label for="uName">Nome</label><input id="uName" placeholder="ex: Maria Souza" autocomplete="off"></div>
+            <div><label for="uPass">Senha</label><input id="uPass" type="password" placeholder="mín. 8 caracteres" autocomplete="new-password"></div>
+            <div><label for="uRole">Perfil</label>
+                <select id="uRole"><option value="operador">Operador</option><option value="admin">Administrador</option></select></div>
+            <button onclick="createUser()">Adicionar</button>
+        </div>
+        <div class="hint">Operadores usam o painel para organizar a operação; só administradores gerenciam usuários.</div>
+        <table>
+            <thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Criado em</th><th></th></tr></thead>
+            <tbody id="usersBody"><tr><td colspan="5">Carregando...</td></tr></tbody>
+        </table>
     </div>
+
+    <div class="panel" id="auditPanel" style="display:none">
+        <h2>Atividade recente</h2>
+        <table class="audit-table">
+            <thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Alvo</th><th>IP</th></tr></thead>
+            <tbody id="auditBody"><tr><td colspan="5">Carregando...</td></tr></tbody>
+        </table>
+    </div>
+    </div>
+
+    <dialog id="pwDialog">
+        <form id="pwForm">
+            <h2 id="pwTitle"></h2>
+            <div id="pwCurRow"><label for="pwCur">Senha atual</label><input id="pwCur" type="password" autocomplete="current-password"></div>
+            <label for="pwNew">Nova senha</label>
+            <input id="pwNew" type="password" placeholder="mín. 8 caracteres" autocomplete="new-password">
+            <div class="msg" id="pwMsg"></div>
+            <div class="actions">
+                <button type="button" class="secondary" id="pwCancel">Cancelar</button>
+                <button type="submit">Salvar</button>
+            </div>
+        </form>
+    </dialog>
 
     <aside class="flow-aside">
         <div class="flow-aside-title">
@@ -201,6 +261,176 @@
         var newClientBox = document.getElementById('newClientBox');
         var clientsBody = document.getElementById('clientsBody');
         var sidebarBody = document.getElementById('sidebarBody');
+
+        // Sessão expirada em qualquer chamada da API: volta para o login.
+        var rawFetch = window.fetch;
+        window.fetch = function (url, opts) {
+            return rawFetch(url, opts).then(function (r) {
+                if (r.status === 401 && String(url).indexOf('/admin/api/') === 0) {
+                    window.location.href = '/admin/login';
+                }
+                return r;
+            });
+        };
+
+        function esc(t) {
+            return String(t).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        var me = null;
+        var ROLE_LABEL = { admin: 'Administrador', operador: 'Operador', super: 'Suporte' };
+        var ACTION_LABEL = {
+            'login': 'Entrou', 'logout': 'Saiu', 'senha.propria': 'Alterou a própria senha',
+            'usuario.criar': 'Criou usuário', 'usuario.editar': 'Editou usuário', 'usuario.remover': 'Removeu usuário',
+            'entrada.criar': 'Criou entrada', 'entrada.senha': 'Alterou senha da entrada', 'entrada.remover': 'Removeu entrada'
+        };
+
+        function showBoxMsg(el, text, type) {
+            el.className = 'msg ' + type;
+            el.textContent = text;
+        }
+
+        function loadMe() {
+            fetch('/admin/api/me')
+                .then(function (r) { return r.json(); })
+                .then(function (m) {
+                    me = m;
+                    document.getElementById('userChip').innerHTML =
+                        '<span>' + esc(m.name || m.username) + '</span><span class="badge">' + esc(ROLE_LABEL[m.role] || m.role) + '</span>' +
+                        (m.role !== 'super' ? '<a id="chgPw">Alterar senha</a>' : '') + '<a id="doLogout">Sair</a>';
+                    document.getElementById('doLogout').addEventListener('click', logout);
+                    var chg = document.getElementById('chgPw');
+                    if (chg) chg.addEventListener('click', function () { openPw(null); });
+                    if (m.canManageUsers) {
+                        document.getElementById('usersPanel').style.display = '';
+                        document.getElementById('auditPanel').style.display = '';
+                        loadUsers();
+                        loadAudit();
+                    }
+                });
+        }
+
+        function logout() {
+            fetch('/admin/api/logout', { method: 'POST' }).then(function () { window.location.href = '/admin/login'; });
+        }
+
+        function loadUsers() {
+            fetch('/admin/api/users')
+                .then(function (r) { return r.json(); })
+                .then(function (list) {
+                    var body = document.getElementById('usersBody');
+                    if (!Array.isArray(list) || list.length === 0) {
+                        body.innerHTML = '<tr><td colspan="5">Nenhum usuário cadastrado.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = list.map(function (u) {
+                        var self = me && u.username === me.username;
+                        return '<tr><td>' + esc(u.username) + '</td><td>' + esc(u.name) + '</td>' +
+                            '<td><span class="badge">' + esc(ROLE_LABEL[u.role] || u.role) + '</span></td>' +
+                            '<td style="white-space:nowrap">' + fmtDate(u.createdAt) + '</td>' +
+                            '<td class="actions"><button class="icon-btn" data-act="pw" data-user="' + esc(u.username) + '" title="Definir nova senha">🔑</button>' +
+                            (self ? '' : '<button class="icon-btn remove-client" data-act="del" data-user="' + esc(u.username) + '" title="Remover usuário">🗑</button>') +
+                            '</td></tr>';
+                    }).join('');
+                    Array.prototype.forEach.call(body.querySelectorAll('button[data-act]'), function (btn) {
+                        btn.addEventListener('click', function () {
+                            if (btn.dataset.act === 'pw') openPw(btn.dataset.user);
+                            else removeUser(btn.dataset.user);
+                        });
+                    });
+                });
+        }
+
+        function createUser() {
+            var msgBox = document.getElementById('usersMsg');
+            fetch('/admin/api/users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    username: document.getElementById('uUsername').value,
+                    name: document.getElementById('uName').value,
+                    password: document.getElementById('uPass').value,
+                    role: document.getElementById('uRole').value
+                })
+            })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    if (!res.ok) { showBoxMsg(msgBox, res.data.error || 'Erro ao criar usuário.', 'error'); return; }
+                    showBoxMsg(msgBox, 'Usuário "' + res.data.username + '" criado.', 'success');
+                    ['uUsername', 'uName', 'uPass'].forEach(function (id) { document.getElementById(id).value = ''; });
+                    loadUsers();
+                    loadAudit();
+                })
+                .catch(function () { showBoxMsg(msgBox, 'Erro de rede ao criar usuário.', 'error'); });
+        }
+
+        function removeUser(username) {
+            if (!confirm('Remover o usuário "' + username + '"?')) return;
+            fetch('/admin/api/users/' + encodeURIComponent(username), { method: 'DELETE' })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    var msgBox = document.getElementById('usersMsg');
+                    if (!res.ok) { showBoxMsg(msgBox, res.data.error || 'Erro ao remover usuário.', 'error'); return; }
+                    showBoxMsg(msgBox, 'Usuário "' + username + '" removido.', 'success');
+                    loadUsers();
+                    loadAudit();
+                });
+        }
+
+        function loadAudit() {
+            fetch('/admin/api/audit')
+                .then(function (r) { return r.json(); })
+                .then(function (list) {
+                    var body = document.getElementById('auditBody');
+                    if (!Array.isArray(list) || list.length === 0) {
+                        body.innerHTML = '<tr><td colspan="5">Sem atividade registrada.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = list.map(function (e) {
+                        return '<tr><td>' + fmtDate(e.ts) + '</td><td>' + esc(e.actor || '—') + '</td>' +
+                            '<td>' + esc(ACTION_LABEL[e.action] || e.action) + (e.detail ? ' (' + esc(e.detail) + ')' : '') + '</td>' +
+                            '<td>' + esc(e.target || '') + '</td><td>' + esc(e.ip || '') + '</td></tr>';
+                    }).join('');
+                });
+        }
+
+        // Diálogo de senha: target=null troca a própria senha; senão, define a de outro usuário.
+        var pwTarget = null;
+        var pwDialog = document.getElementById('pwDialog');
+        function openPw(target) {
+            pwTarget = target;
+            document.getElementById('pwTitle').textContent = target ? 'Nova senha para "' + target + '"' : 'Alterar minha senha';
+            document.getElementById('pwCurRow').style.display = target ? 'none' : '';
+            document.getElementById('pwCur').value = '';
+            document.getElementById('pwNew').value = '';
+            document.getElementById('pwMsg').className = 'msg';
+            pwDialog.showModal();
+        }
+        document.getElementById('pwCancel').addEventListener('click', function () { pwDialog.close(); });
+        document.getElementById('pwForm').addEventListener('submit', function (e) {
+            e.preventDefault();
+            var next = document.getElementById('pwNew').value;
+            var req = pwTarget
+                ? fetch('/admin/api/users/' + encodeURIComponent(pwTarget), {
+                    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: next })
+                })
+                : fetch('/admin/api/me/password', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ current: document.getElementById('pwCur').value, next: next })
+                });
+            req.then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    if (!res.ok) { showBoxMsg(document.getElementById('pwMsg'), res.data.error || 'Erro ao salvar a senha.', 'error'); return; }
+                    pwDialog.close();
+                    if (document.getElementById('usersMsg')) {
+                        showBoxMsg(document.getElementById('usersMsg'), 'Senha atualizada.', 'success');
+                    }
+                    loadAudit();
+                })
+                .catch(function () { showBoxMsg(document.getElementById('pwMsg'), 'Erro de rede.', 'error'); });
+        });
 
         function showMsg(text, type) {
             msgEl.className = 'msg ' + type;
@@ -364,6 +594,7 @@
         }
 
         loadClients();
+        loadMe();
     </script>
 </body>
 </html>

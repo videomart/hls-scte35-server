@@ -14,7 +14,7 @@ Transmita com qualquer software de streaming (OBS Studio, ffmpeg) e assista pela
   (ex: TVPlay/SDK Medialooks). Cada cliente é um path próprio no `mediamtx`, com
   streamid e passphrase individuais, cadastrado via painel admin. Ver seção
   **SRT + monitor de cues SCTE-35 (multi-cliente)** abaixo.
-- **Porta 8095** — painel admin (`/admin`, protegido por Basic Auth) e páginas
+- **Porta 8095** — painel admin (`/admin`, com login por usuário) e páginas
   públicas por cliente (`/​<usuario>`, sem autenticação) com player + tabela de cues
   SCTE-35 em tempo real. Também exposta via HTTPS em `https://streaming.tvtupi.com.br/`.
 
@@ -167,15 +167,21 @@ cp .env.example .env
 # edite SCTE_ADMIN_USER, SCTE_ADMIN_PASS, MEDIAMTX_API_PASS
 ```
 
-- `SCTE_ADMIN_USER` / `SCTE_ADMIN_PASS` — credenciais do painel admin (`/admin`),
-  onde se cadastra/remove clientes.
+- `SCTE_ADMIN_USER` / `SCTE_ADMIN_PASS` — usuário de **suporte (super)** do painel
+  (`/admin`). Fica oculto: não aparece na lista de usuários do canal e não pode ser
+  alterado pelo painel. Para trocar a senha, edite o `.env` e reinicie o `scte-monitor`.
+  Use uma senha única por instalação.
+  Os demais usuários (administrador do canal e operadores) são cadastrados dentro do
+  painel, na seção "Usuários do painel": o administrador gerencia usuários; operadores
+  usam o painel mas não gerenciam usuários. Ficam em `scte-monitor/logs/users.json`
+  (senhas com hash scrypt) e as ações ficam em `scte-monitor/logs/audit.jsonl`.
 - `MEDIAMTX_API_PASS` — senha interna (rede Docker, nunca exposta externamente) que o
   `scte-monitor` usa para provisionar paths no `mediamtx` via Control API. Gere um
   valor aleatório qualquer (ex: `openssl rand -base64 16`).
 
 ### Cadastrando um cliente
 
-Acesse `https://streaming.tvtupi.com.br/admin` (login `SCTE_ADMIN_USER`/`SCTE_ADMIN_PASS`),
+Acesse `https://streaming.tvtupi.com.br/admin` (login de um usuário do painel),
 informe um nome de usuário (ex: `videomart`) e, opcionalmente, uma senha SRT — se
 deixar em branco, uma é gerada automaticamente. Isso:
 

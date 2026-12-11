@@ -11,7 +11,7 @@ RUN apt-get update && \
     rm -rf /tmp/tsduck.deb /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json server.js clients.js mediamtx-api.js ./
+COPY package.json server.js clients.js mediamtx-api.js auth.js ./
 COPY public ./public
 COPY admin ./admin
 

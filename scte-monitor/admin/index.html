@@ -75,21 +75,20 @@
         .sidebar-link:hover { text-decoration: underline; }
         .sidebar-link .ico { width: 14px; text-align: center; opacity: 0.8; }
 
+        /* Coluna central e fluxograma (à direita) dividem o espaço em partes iguais. */
         .content {
-            flex: 1 1 auto;
+            flex: 1 1 0;
             min-width: 0;
-            padding: 32px;
-            max-width: 900px;
+            padding: 32px 16px 32px 32px;
         }
         /* Fluxograma da aplicação (docs/fluxo.architecture.json) à direita do conteúdo. */
         .flow-aside {
-            flex: 1 1 640px;
-            min-width: 520px;
-            max-width: 960px;
+            flex: 1 1 0;
+            min-width: 0;
             height: 100vh;
             position: sticky;
             top: 0;
-            padding: 32px 32px 32px 0;
+            padding: 32px 32px 32px 16px;
             box-sizing: border-box;
             display: flex;
             flex-direction: column;
@@ -131,6 +130,8 @@
             font-size: 15px; cursor: pointer; border-radius: 4px;
         }
         button.icon-btn:hover { background: #333; color: white; }
+        button.icon-btn.remove-client:hover { color: #ff5a5a; }
+        td.actions { white-space: nowrap; }
         .passphrase-cell { display: flex; align-items: center; gap: 6px; font-family: monospace; }
         .passphrase-value { min-width: 90px; }
         .passphrase-value.hidden-value::selection { background: transparent; }
@@ -207,7 +208,7 @@
         }
 
         function fmtDate(iso) {
-            return new Date(iso).toLocaleString('pt-BR');
+            return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
         }
 
         function maskPassphrase(pass) {
@@ -277,15 +278,15 @@
                             '<button class="icon-btn toggle-pass" data-user="' + c.username + '" title="Mostrar/ocultar senha">👁</button>' +
                             '</div></td>' +
                             '<td>' + (c.srtPort || '—') + '</td>' +
-                            '<td>' + fmtDate(c.createdAt) + '</td>' +
-                            '<td><a href="' + url + '" target="_blank" style="color:#4ee08a">' + url + '</a></td>' +
-                            '<td>' +
+                            '<td style="white-space:nowrap">' + fmtDate(c.createdAt) + '</td>' +
+                            '<td><a href="' + url + '" target="_blank" title="' + url + '" style="color:#4ee08a">/' + c.username + '</a></td>' +
+                            '<td class="actions">' +
                             '<button class="icon-btn edit-pass" data-user="' + c.username + '" title="Editar senha">✎</button>' +
-                            '<button class="danger" data-user="' + c.username + '">Remover</button>' +
+                            '<button class="icon-btn remove-client" data-user="' + c.username + '" title="Remover cliente">🗑</button>' +
                             '</td>';
                         clientsBody.appendChild(tr);
                     });
-                    Array.prototype.forEach.call(clientsBody.querySelectorAll('button.danger'), function (btn) {
+                    Array.prototype.forEach.call(clientsBody.querySelectorAll('button.remove-client'), function (btn) {
                         btn.addEventListener('click', function () { removeClient(btn.dataset.user); });
                     });
                     Array.prototype.forEach.call(clientsBody.querySelectorAll('button.toggle-pass'), function (btn) {

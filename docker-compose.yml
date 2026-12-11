@@ -62,6 +62,9 @@ services:
       SRT_PORT_MAX: "${SRT_PORT_MAX:-8930}"
       # Nome do canal (nesta instalação): aparece no login, no painel e nas páginas públicas.
       CHANNEL_NAME: "${CHANNEL_NAME:-}"
+      PLAYOUT_URL: "${PLAYOUT_URL:-}"
+      PLAYOUT_NAME: "${PLAYOUT_NAME:-Playout}"
+      APP_LINKS: "${APP_LINKS:-}"
       # HTTPS automático via nginx-proxy + acme-companion -- ver comentário
       # equivalente no serviço rtmp-server.
       VIRTUAL_HOST: "${DOMAIN_STREAMING:-streaming.tvtupi.com.br}"

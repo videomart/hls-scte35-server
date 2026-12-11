@@ -31,6 +31,23 @@ auth.init();
 // páginas públicas. Uma instalação por canal de TV.
 const CHANNEL_NAME = String(process.env.CHANNEL_NAME || '').trim().slice(0, 60);
 
+// Aplicações externas da instalação, exibidas no menu lateral do painel
+// (ex.: o playout). PLAYOUT_URL/PLAYOUT_NAME e APP_LINKS="Nome|https://url;Nome2|https://url2".
+const APPS = (function () {
+  const list = [];
+  const add = (name, url) => {
+    name = String(name || '').trim().slice(0, 40);
+    url = String(url || '').trim();
+    if (name && /^https?:\/\/\S+$/i.test(url)) list.push({ name, url });
+  };
+  if (process.env.PLAYOUT_URL) add(process.env.PLAYOUT_NAME || 'Playout', process.env.PLAYOUT_URL);
+  String(process.env.APP_LINKS || '').split(';').forEach((item) => {
+    const i = item.indexOf('|');
+    if (i > 0) add(item.slice(0, i), item.slice(i + 1));
+  });
+  return list;
+})();
+
 fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
 
@@ -690,7 +707,7 @@ async function handleAdminApi(req, res, urlPath) {
   }
 
   if (urlPath === '/admin/api/me' && req.method === 'GET') {
-    sendJson(res, 200, { ...session, canManageUsers: auth.canManage(session) });
+    sendJson(res, 200, { ...session, canManageUsers: auth.canManage(session), apps: APPS });
     return true;
   }
 

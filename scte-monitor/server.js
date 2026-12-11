@@ -655,6 +655,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (urlPath === '/admin/fluxo.html') {
+    if (!checkBasicAuth(req, res, ADMIN_USER, ADMIN_PASS, 'scte-monitor-admin')) return;
+    serveFile(ADMIN_DIR, '/fluxo.html', req, res);
+    return;
+  }
+
   if (urlPath.startsWith('/admin/api/')) {
     if (await handleAdminApi(req, res, urlPath)) return;
   }

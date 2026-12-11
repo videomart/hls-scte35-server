@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "HLS + SCTE-35 Server",
+    "subtitle": "Fluxo de trabalho: ingest SRT/RTMP, detecção de cues e saída HLS",
+    "output": "fluxo.html"
+  },
+  "components": [
+    { "id": "admin", "type": "external", "label": "Admin", "sublabel": "navegador /admin", "pos": [40, 140] },
+    { "id": "encoder", "type": "external", "label": "Encoder SRT", "sublabel": "TVPlay + SCTE-35", "pos": [40, 300] },
+    { "id": "obs", "type": "external", "label": "OBS / ffmpeg", "sublabel": "sem SCTE-35", "pos": [40, 460] },
+
+    { "id": "monitor", "type": "backend", "label": "scte-monitor", "sublabel": "Node :8095", "pos": [260, 140], "tag": "painel + API" },
+    { "id": "tsp", "type": "backend", "label": "tsp por cliente", "sublabel": "SRT :8900-8930", "pos": [260, 300], "tag": "splicemonitor + relay" },
+    { "id": "nginx", "type": "cloud", "label": "Nginx RTMP", "sublabel": "RTMP :1935", "pos": [260, 460] },
+
+    { "id": "page", "type": "frontend", "label": "Página /usuario", "sublabel": "player + tabela de cues", "pos": [500, 140] },
+    { "id": "mtx", "type": "messagebus", "label": "MediaMTX", "sublabel": "SRT :8890 → HLS :8888", "pos": [500, 300], "size": [130, 60] },
+    { "id": "hls85", "type": "frontend", "label": "Player Video.js", "sublabel": "HLS :8085", "pos": [500, 460] },
+
+    { "id": "viewer", "type": "external", "label": "Espectador", "sublabel": "HTTPS (nginx-proxy)", "pos": [720, 140] },
+    { "id": "viewer2", "type": "external", "label": "Espectador", "sublabel": "rtmp.tvtupi.com.br", "pos": [720, 460] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Docker Compose (VPS)", "wraps": ["monitor", "tsp", "nginx", "page", "mtx", "hls85"] }
+  ],
+  "connections": [
+    { "from": "admin", "to": "monitor", "label": "cadastra cliente", "variant": "security" },
+    { "from": "encoder", "to": "tsp", "label": "SRT + senha", "variant": "emphasis" },
+    { "from": "tsp", "to": "mtx", "label": "relay bruto", "variant": "emphasis" },
+    { "from": "tsp", "to": "monitor", "label": "cues (UDP)", "fromSide": "top", "toSide": "bottom", "labelDy": -4 },
+    { "from": "monitor", "to": "page", "label": "histórico de cues" },
+    { "from": "mtx", "to": "page", "label": "HLS :8888", "variant": "dashed", "fromSide": "top", "toSide": "bottom", "labelDy": -4 },
+    { "from": "page", "to": "viewer" },
+    { "from": "obs", "to": "nginx", "label": "RTMP" },
+    { "from": "nginx", "to": "hls85", "label": "HLS" },
+    { "from": "hls85", "to": "viewer2" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Ingest SRT (com SCTE-35)", "items": ["Cada cliente tem porta SRT e senha próprias", "tsp detecta os cues e repassa os bytes crus ao MediaMTX", "O MediaMTX descarta o PID SCTE-35 na saída, por isso o tsp fica na frente"] },
+    { "dot": "emerald", "title": "Painel admin", "items": ["Cadastro grava clients.json e cria o path no MediaMTX (Control API)", "Cues ficam em logs/history/<usuario>.json", "Páginas /<usuario> são públicas"] },
+    { "dot": "rose", "title": "RTMP", "items": ["RTMP não carrega SCTE-35", "Fluxo independente do SRT, só HLS + player"] }
+  ]
+}

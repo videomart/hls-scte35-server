@@ -76,11 +76,23 @@ function get(username) {
   return clients.get(username) || null;
 }
 
+// SRT exige passphrase entre 10 e 79 caracteres. Validar aqui evita que o erro
+// cru da API do MediaMTX chegue ao painel.
+function validatePassphrase(passphrase) {
+  if (passphrase.length < 10) {
+    throw new Error(`A senha SRT é muito curta (${passphrase.length} caracteres). Use pelo menos 10 caracteres ou deixe em branco para gerar uma automaticamente.`);
+  }
+  if (passphrase.length > 79) {
+    throw new Error(`A senha SRT é muito longa (${passphrase.length} caracteres). Use no máximo 79 caracteres.`);
+  }
+}
+
 function create(username, passphrase) {
   validateUsername(username);
   if (clients.has(username)) {
     throw new Error(`Usuário "${username}" já existe.`);
   }
+  if (passphrase) validatePassphrase(passphrase);
   const record = {
     username,
     passphrase: passphrase || generatePassphrase(),
@@ -104,9 +116,7 @@ function updatePassphrase(username, passphrase) {
     throw new Error(`Usuário "${username}" não encontrado.`);
   }
   const newPassphrase = passphrase || generatePassphrase();
-  if (newPassphrase.length < 10 || newPassphrase.length > 79) {
-    throw new Error('Senha SRT precisa ter entre 10 e 79 caracteres.');
-  }
+  validatePassphrase(newPassphrase);
   record.passphrase = newPassphrase;
   persist();
   return record;

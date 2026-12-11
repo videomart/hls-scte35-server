@@ -81,6 +81,31 @@
             padding: 32px;
             max-width: 900px;
         }
+        /* Fluxograma da aplicação (docs/fluxo.architecture.json) à direita do conteúdo. */
+        .flow-aside {
+            flex: 1 1 640px;
+            min-width: 520px;
+            max-width: 960px;
+            height: 100vh;
+            position: sticky;
+            top: 0;
+            padding: 32px 32px 32px 0;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+        .flow-aside-title {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #666;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .flow-aside-title a { color: #4aa3ff; text-decoration: none; text-transform: none; letter-spacing: 0; }
+        .flow-aside iframe { flex: 1; width: 100%; border: 1px solid #2a2a2a; border-radius: 8px; background: #141414; }
+        @media (max-width: 1500px) { .flow-aside { display: none; } }
         .panel {
             background: #1e1e1e;
             border-radius: 8px;
@@ -160,6 +185,15 @@
         </table>
     </div>
     </div>
+
+    <aside class="flow-aside">
+        <div class="flow-aside-title">
+            <span>Fluxo de trabalho</span>
+            <a href="/admin/fluxo.html" target="_blank" rel="noopener">Ampliar ↗</a>
+        </div>
+        <iframe src="/admin/fluxo.html" title="Fluxograma da aplicação" id="flowFrame"
+                onload="try{this.contentDocument.documentElement.setAttribute('data-theme','dark')}catch(e){}"></iframe>
+    </aside>
 
     <script>
         var msgEl = document.getElementById('msg');

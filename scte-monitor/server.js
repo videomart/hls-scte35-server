@@ -47,11 +47,85 @@ function getState(username) {
       // Breaks (cue-out/cue-in) usados pelo proxy HLS para anotar o manifest
       // com EXT-X-DATERANGE/CUE-OUT/CUE-IN -- ver updateActiveBreak/rewriteManifest.
       breaks: [],
+      // Estatísticas do enlace SRT do encoder (reportadas pelo tsp). `live` é
+      // null enquanto não há dados; `lastLiveAt` sobrevive a reinícios do tsp.
+      live: null,
+      liveSince: null,
+      lastLiveAt: null,
     };
     perClientState.set(username, state);
     loadHistory(username, state);
   }
   return state;
+}
+
+// --- Status ao vivo: estatísticas SRT do enlace encoder -> tsp ---
+// O tsp reporta uma linha JSON a cada STATS_INTERVAL_MS, mas só enquanto há
+// dados trafegando. Sem relatório recente = entrada fora do ar.
+const STATS_INTERVAL_MS = 2000;
+const LIVE_TIMEOUT_MS = 3 * STATS_INTERVAL_MS;
+const STATS_PREFIX = 'SRTSTATS:';
+
+function handleSrtStats(username, json) {
+  const state = getState(username);
+  const now = Date.now();
+  const wasLive = state.live && now - state.live.at < LIVE_TIMEOUT_MS;
+  if (!wasLive) state.liveSince = now;
+  const rx = (json.receive && json.receive.interval) || {};
+  const total = (json.receive && json.receive.total) || {};
+  state.live = {
+    at: now,
+    rttMs: json.global && json.global.instant ? json.global.instant['rtt-ms'] : null,
+    bitrateMbps: rx['rate-mbps'] != null ? rx['rate-mbps'] : null,
+    lostPackets: rx['lost-packets'] || 0,
+    retransmittedPackets: rx['retransmitted-packets'] || 0,
+    droppedPackets: rx['dropped-packets'] || 0,
+    totalLostPackets: total['lost-packets'] || 0,
+  };
+  state.lastLiveAt = now;
+}
+
+// Uma linha de saída do tsp: estatísticas são consumidas (não vão para o log,
+// senão cada entrada geraria uma linha de ~3KB a cada 2s); o resto é repassado.
+function handleTspLine(username, line, stream) {
+  const i = line.indexOf(STATS_PREFIX);
+  if (i >= 0) {
+    try {
+      handleSrtStats(username, JSON.parse(line.slice(i + STATS_PREFIX.length)));
+    } catch (e) { /* linha truncada: ignora */ }
+    return;
+  }
+  if (line.trim()) stream.write(`[tsp:${username}] ${line}\n`);
+}
+
+function lineSplitter(onLine) {
+  let buf = '';
+  return (chunk) => {
+    buf += chunk;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      onLine(buf.slice(0, nl).replace(/\r$/, ''));
+      buf = buf.slice(nl + 1);
+    }
+    if (buf.length > 100000) buf = ''; // proteção contra linha sem fim
+  };
+}
+
+function liveStatus(username) {
+  const state = getState(username);
+  const live = state.live;
+  const online = !!live && Date.now() - live.at < LIVE_TIMEOUT_MS;
+  return {
+    online,
+    since: online ? new Date(state.liveSince).toISOString() : null,
+    lastSeenAt: state.lastLiveAt ? new Date(state.lastLiveAt).toISOString() : null,
+    rttMs: online ? live.rttMs : null,
+    bitrateMbps: online ? live.bitrateMbps : null,
+    lostPackets: online ? live.lostPackets : 0,
+    retransmittedPackets: online ? live.retransmittedPackets : 0,
+    droppedPackets: online ? live.droppedPackets : 0,
+    totalLostPackets: online ? live.totalLostPackets : 0,
+  };
 }
 
 function historyFile(username) {
@@ -297,6 +371,8 @@ function startCueDetector(username) {
   const args = [
     // Input: listener SRT na porta dedicada do cliente -- o TVPlay conecta aqui.
     '-I', 'srt', '--listener', `0.0.0.0:${client.srtPort}`, ...passphraseArgs,
+    // Estatísticas reais do enlace do encoder (RTT, bitrate, perdas) para o status ao vivo.
+    '--statistics-interval', String(STATS_INTERVAL_MS), `--json-line=${STATS_PREFIX}`,
     // Detecta os cues e emite o JSON via UDP local. -a + --meta-base64-sections
     // fazem o plugin também emitir a tabela SCTE-35 bruta (splice_info_section
     // completo em base64), usada para popular EXT-X-DATERANGE SCTE35-OUT/IN
@@ -310,11 +386,14 @@ function startCueDetector(username) {
   const proc = spawn('tsp', args, { stdio: ['ignore', 'pipe', 'pipe'] });
   state.tspProc = proc;
 
-  proc.stdout.on('data', (d) => process.stdout.write(`[tsp:${username}] ${d}`));
-  proc.stderr.on('data', (d) => process.stderr.write(`[tsp:${username}] ${d}`));
+  proc.stdout.setEncoding('utf8');
+  proc.stderr.setEncoding('utf8');
+  proc.stdout.on('data', lineSplitter((line) => handleTspLine(username, line, process.stdout)));
+  proc.stderr.on('data', lineSplitter((line) => handleTspLine(username, line, process.stderr)));
   proc.on('exit', (code, signal) => {
     console.log(`[${username}] Detector+relay encerrou (code=${code}, signal=${signal})`);
     state.tspProc = null;
+    state.live = null; // detector parou: sem enlace
     if (state.udpSocket) {
       state.udpSocket.close();
       state.udpSocket = null;
@@ -596,6 +675,13 @@ async function handleAdminApi(req, res, urlPath) {
     auth.audit(session, 'logout', null, ip);
     res.setHeader('Set-Cookie', auth.clearCookie(req));
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  if (urlPath === '/admin/api/status' && req.method === 'GET') {
+    const out = {};
+    for (const c of clients.list()) out[c.username] = liveStatus(c.username);
+    sendJson(res, 200, out);
     return true;
   }
 

@@ -164,6 +164,16 @@
         .sidebar-client-id { font-size: 11px; color: #666; margin: -4px 0 6px; }
         .cell-sub { font-size: 11px; margin-top: 2px; }
         .cell-desc { font-size: 11px; color: #888; margin-top: 2px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #555; }
+        .dot-on { background: #2ecc71; }
+        .dot-warn { background: #f1c40f; }
+        .st { font-weight: bold; font-size: 13px; white-space: nowrap; }
+        .st-on { color: #4ee08a; }
+        .st-warn { color: #f1c40f; }
+        .st-off { color: #888; font-weight: normal; }
+        .status-cell .cell-sub { white-space: nowrap; }
+        th { white-space: nowrap; }
+        .live-summary { font-size: 13px; color: #999; margin: 0 0 8px; }
         .filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; color: #999; }
         .filter-row label { margin: 0; }
         .credentials-box { background: #0f2f1f; border: 1px solid #2ecc71; border-radius: 4px; padding: 12px; margin-top: 12px; font-size: 13px; }
@@ -218,13 +228,14 @@
     </div>
 
     <div class="panel">
+        <div class="live-summary" id="liveSummary"></div>
         <div class="filter-row" id="filterRow" style="display:none">
             <label for="groupFilter">Etiqueta:</label>
             <select id="groupFilter"></select>
         </div>
         <table>
             <thead>
-                <tr><th>Entrada</th><th>Etiqueta</th><th>Senha SRT</th><th>Porta SRT</th><th>Criado em</th><th></th></tr>
+                <tr><th>Entrada</th><th>Status</th><th>Etiqueta</th><th>Senha SRT</th><th>Porta SRT</th><th></th></tr>
             </thead>
             <tbody id="clientsBody">
                 <tr><td colspan="6">Carregando...</td></tr>
@@ -500,7 +511,7 @@
 
         function sidebarClient(c, origin) {
             return '<div class="sidebar-client">' +
-                '<div class="sidebar-client-name">' + esc(c.displayName) + '</div>' +
+                '<div class="sidebar-client-name"><span class="dot dot-off" data-dot="' + c.username + '"></span>' + esc(c.displayName) + '</div>' +
                 (c.displayName !== c.username ? '<div class="sidebar-client-id">' + esc(c.username) + '</div>' : '') +
                 '<div class="sidebar-links">' +
                 '<a class="sidebar-link" href="' + origin + '/' + c.username + '" target="_blank">' +
@@ -521,6 +532,7 @@
             var groups = groupsOf(list);
             if (groups.length === 0) {
                 sidebarBody.innerHTML = list.map(function (c) { return sidebarClient(c, origin); }).join('');
+                applyStatus();
                 return;
             }
             var html = '';
@@ -533,6 +545,7 @@
                 html += '<div class="sidebar-group">Sem etiqueta</div>' + rest.map(function (c) { return sidebarClient(c, origin); }).join('');
             }
             sidebarBody.innerHTML = html;
+            applyStatus();
         }
 
         var allClients = [];
@@ -571,9 +584,10 @@
                 var tr = document.createElement('tr');
                 var url = window.location.origin + '/' + c.username;
                 tr.innerHTML =
-                    '<td><strong>' + esc(c.displayName) + '</strong>' +
+                    '<td><strong title="Criada em ' + fmtDate(c.createdAt) + '">' + esc(c.displayName) + '</strong>' +
                     '<div class="cell-sub"><a href="' + url + '" target="_blank" title="' + url + '" style="color:#4ee08a">/' + c.username + '</a></div>' +
                     (c.description ? '<div class="cell-desc" title="' + esc(c.description) + '">' + esc(c.description) + '</div>' : '') + '</td>' +
+                    '<td class="status-cell" data-user="' + c.username + '"></td>' +
                     '<td>' + (c.group ? '<span class="badge">' + esc(c.group) + '</span>' : '<span style="color:#555">—</span>') + '</td>' +
                     '<td><div class="passphrase-cell">' +
                     '<span class="passphrase-value" data-pass="' + esc(c.passphrase) + '" data-visible="false">' +
@@ -581,7 +595,6 @@
                     '<button class="icon-btn toggle-pass" data-user="' + c.username + '" title="Mostrar/ocultar senha">👁</button>' +
                     '</div></td>' +
                     '<td>' + (c.srtPort || '—') + '</td>' +
-                    '<td style="white-space:nowrap">' + fmtDate(c.createdAt) + '</td>' +
                     '<td class="actions">' +
                     '<button class="icon-btn edit-info" data-user="' + c.username + '" title="Editar nome, etiqueta e descrição">✎</button>' +
                     '<button class="icon-btn edit-pass" data-user="' + c.username + '" title="Alterar senha SRT">🔑</button>' +
@@ -601,6 +614,7 @@
             Array.prototype.forEach.call(clientsBody.querySelectorAll('button.edit-info'), function (btn) {
                 btn.addEventListener('click', function () { openInfo(btn.dataset.user); });
             });
+            applyStatus();
         }
 
         groupFilterEl.addEventListener('change', renderClientsTable);
@@ -614,8 +628,63 @@
                     renderSidebar(list);
                     renderClientsTable();
                     if (me && me.canManageUsers) loadAudit();
+                    pollStatus();
                 });
         }
+
+        // --- Status ao vivo (consulta /admin/api/status a cada 3 s) ---
+        var liveMap = {};
+
+        function fmtMbps(v) {
+            return v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' Mbps';
+        }
+        function fmtSince(iso) {
+            var s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+            if (s < 60) return 'há ' + s + ' s';
+            var m = Math.floor(s / 60);
+            if (m < 60) return 'há ' + m + ' min';
+            return 'há ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+        }
+        function liveClass(st) {
+            if (!st || !st.online) return 'off';
+            return (st.lostPackets > 0 || st.droppedPackets > 0) ? 'warn' : 'on';
+        }
+        function statusHtml(st) {
+            if (!st) return '<span class="st st-off">…</span>';
+            if (!st.online) {
+                return '<span class="st st-off">○ Fora do ar</span>' + (st.lastSeenAt
+                    ? '<div class="cell-sub" style="color:#666">visto às ' +
+                      new Date(st.lastSeenAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '</div>' : '');
+            }
+            var cls = liveClass(st);
+            var sub = fmtMbps(st.bitrateMbps) + ' · RTT ' +
+                (st.rttMs != null ? st.rttMs.toLocaleString('pt-BR', { maximumFractionDigits: st.rttMs >= 10 ? 0 : 1 }) : '—') + ' ms';
+            if (cls === 'warn') {
+                sub += '<br>perdas: ' + st.lostPackets + (st.droppedPackets ? ' · descartes: ' + st.droppedPackets : '');
+            }
+            return '<span class="st st-' + cls + '">● ' + (cls === 'warn' ? 'No ar (instável)' : 'No ar') + '</span>' +
+                '<div class="cell-sub" style="color:#999">' + sub + '</div>' +
+                '<div class="cell-sub" style="color:#666">' + fmtSince(st.since) + '</div>';
+        }
+        function applyStatus() {
+            Array.prototype.forEach.call(document.querySelectorAll('td.status-cell'), function (td) {
+                td.innerHTML = statusHtml(liveMap[td.dataset.user]);
+            });
+            Array.prototype.forEach.call(document.querySelectorAll('[data-dot]'), function (el) {
+                el.className = 'dot dot-' + liveClass(liveMap[el.dataset.dot]);
+            });
+            var on = allClients.filter(function (c) { return liveMap[c.username] && liveMap[c.username].online; }).length;
+            document.getElementById('liveSummary').textContent = allClients.length ? on + ' de ' + allClients.length + ' entradas no ar' : '';
+        }
+        function pollStatus() {
+            if (document.hidden) return;
+            fetch('/admin/api/status')
+                .then(function (r) { return r.json(); })
+                .then(function (m) { liveMap = m; applyStatus(); })
+                .catch(function () { /* mantém o último estado */ });
+        }
+        setInterval(pollStatus, 3000);
+        document.addEventListener('visibilitychange', pollStatus);
 
         // Edição de nome, etiqueta e descrição (o identificador não muda).
         var infoTarget = null;

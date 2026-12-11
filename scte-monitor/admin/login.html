@@ -34,7 +34,7 @@
 <body>
     <form class="card" id="form">
         <h1>Painel de transmissão</h1>
-        <div class="sub">Entre com seu usuário e senha</div>
+        <div class="sub" id="sub">Entre com seu usuário e senha</div>
         <label for="username">Usuário</label>
         <input id="username" autocomplete="username" autofocus required>
         <label for="password">Senha</label>
@@ -43,6 +43,13 @@
         <div class="msg" id="msg"></div>
     </form>
     <script>
+        // Nome do canal desta instalação (opcional).
+        fetch('/branding').then(function (r) { return r.json(); }).then(function (b) {
+            if (b.channelName) {
+                document.getElementById('sub').textContent = b.channelName + ' — entre com seu usuário e senha';
+                document.title = 'Entrar — ' + b.channelName;
+            }
+        }).catch(function () {});
         var form = document.getElementById('form');
         var msg = document.getElementById('msg');
         var btn = document.getElementById('btn');

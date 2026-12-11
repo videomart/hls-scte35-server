@@ -27,6 +27,10 @@ const MAX_LOG_BYTES = 2 * 1024 * 1024; // 2MB
 // ADMIN_USER/ADMIN_PASS definem o super (suporte Videomart), oculto no painel.
 auth.init();
 
+// Nome do canal desta instalação (opcional), exibido no login, no painel e nas
+// páginas públicas. Uma instalação por canal de TV.
+const CHANNEL_NAME = String(process.env.CHANNEL_NAME || '').trim().slice(0, 60);
+
 fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
 fs.mkdirSync(HISTORY_DIR, { recursive: true });
 
@@ -826,6 +830,12 @@ async function handleAdminApi(req, res, urlPath) {
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, 'http://internal');
   const urlPath = urlObj.pathname;
+
+  if (urlPath === '/branding' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify({ channelName: CHANNEL_NAME }));
+    return;
+  }
 
   if (urlPath === '/admin/login') {
     if (auth.getSession(req)) { res.writeHead(302, { Location: '/admin' }); res.end(); return; }

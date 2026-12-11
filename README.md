@@ -158,6 +158,30 @@ o bloco `networks: proxy` e as variáveis `VIRTUAL_HOST`/`LETSENCRYPT_*` do
 `docker-compose.yml` — o acesso local via `:8085` continua funcionando normalmente sem
 elas.
 
+## Nova instalação para um canal (provisionamento)
+
+Cada canal de TV tem a sua própria instalação (uma VPS por canal). Na VPS, com Docker e
+o nginx-proxy + acme-companion já rodando, num **clone limpo** do repositório:
+
+```bash
+./provision.sh install \
+  --streaming streaming.canal.com.br --rtmp rtmp.canal.com.br \
+  --email ti@canal.com.br --channel "Canal Exemplo" \
+  --admin-user maria --admin-name "Maria Souza"
+```
+
+O script gera o `.env` com senhas aleatórias, sobe a stack e cria o administrador do canal.
+No final mostra, **uma única vez**, a senha do suporte Videomart (usuário oculto, também
+gravada no `.env`) e a do administrador (entregue ao cliente; não é gravada). Depois:
+
+1. Aponte o DNS (registros `A`) dos dois domínios para a VPS.
+2. Libere no firewall `1935/tcp`, `80/443` e a faixa UDP do SRT (`8900-8930` por padrão,
+   configurável com `--srt-base`/`--srt-max`; define o máximo de entradas).
+
+`./provision.sh help` lista todas as opções. `./provision.sh create-admin` cria depois um
+administrador adicional contra uma instalação já no ar. O script recusa rodar em pasta que
+já tem dados (`scte-monitor/logs/users.json`).
+
 ## SRT + monitor de cues SCTE-35 (multi-cliente)
 
 Antes de subir, copie `.env.example` para `.env` e preencha:

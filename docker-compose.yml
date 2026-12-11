@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   rtmp-server:
     build: .
@@ -13,10 +11,12 @@ services:
       # já em uso por outros serviços neste servidor. Sem efeito em ambientes
       # sem essa infraestrutura (ex: dev local) -- só habilita o roteamento
       # se o proxy externo existir e estiver escutando essas env vars.
-      VIRTUAL_HOST: "rtmp.tvtupi.com.br"
+      # Domínio e e-mail vêm do .env (provision.sh gera); os padrões abaixo
+      # preservam a instalação original.
+      VIRTUAL_HOST: "${DOMAIN_RTMP:-rtmp.tvtupi.com.br}"
       VIRTUAL_PORT: "8085"
-      LETSENCRYPT_HOST: "rtmp.tvtupi.com.br"
-      LETSENCRYPT_EMAIL: "bolais@videomart.com.br"
+      LETSENCRYPT_HOST: "${DOMAIN_RTMP:-rtmp.tvtupi.com.br}"
+      LETSENCRYPT_EMAIL: "${LETSENCRYPT_EMAIL:-bolais@videomart.com.br}"
     networks:
       - default
       - proxy
@@ -58,20 +58,23 @@ services:
       MEDIAMTX_API_PASS: "${MEDIAMTX_API_PASS}"
       ADMIN_USER: "${SCTE_ADMIN_USER}"
       ADMIN_PASS: "${SCTE_ADMIN_PASS}"
-      SRT_PORT_BASE: "8900"
-      SRT_PORT_MAX: "8930"
+      SRT_PORT_BASE: "${SRT_PORT_BASE:-8900}"
+      SRT_PORT_MAX: "${SRT_PORT_MAX:-8930}"
+      # Nome do canal (nesta instalação): aparece no login, no painel e nas páginas públicas.
+      CHANNEL_NAME: "${CHANNEL_NAME:-}"
       # HTTPS automático via nginx-proxy + acme-companion -- ver comentário
       # equivalente no serviço rtmp-server.
-      VIRTUAL_HOST: "streaming.tvtupi.com.br"
+      VIRTUAL_HOST: "${DOMAIN_STREAMING:-streaming.tvtupi.com.br}"
       VIRTUAL_PORT: "8095"
-      LETSENCRYPT_HOST: "streaming.tvtupi.com.br"
-      LETSENCRYPT_EMAIL: "bolais@videomart.com.br"
+      LETSENCRYPT_HOST: "${DOMAIN_STREAMING:-streaming.tvtupi.com.br}"
+      LETSENCRYPT_EMAIL: "${LETSENCRYPT_EMAIL:-bolais@videomart.com.br}"
     networks:
       - default
       - proxy
     ports:
       - "8095:8095"           # Painel admin + páginas públicas por cliente -- acesso direto/local
-      - "8900-8930:8900-8930/udp" # Ingest SRT: 1 porta dedicada por cliente (client.srtPort)
+      # Ingest SRT: 1 porta dedicada por entrada (client.srtPort); faixa configurável no .env.
+      - "${SRT_PORT_BASE:-8900}-${SRT_PORT_MAX:-8930}:${SRT_PORT_BASE:-8900}-${SRT_PORT_MAX:-8930}/udp"
     volumes:
       - ./scte-monitor/logs:/app/logs
     restart: always

@@ -187,7 +187,7 @@
     </div>
     </div>
 
-    <footer>
+    <footer id="footer">
         Este é um sistema de testes para monitoração de SCTE-35, exclusivo e dedicado aos clientes Videomart TVPLAY.
     </footer>
 
@@ -292,6 +292,14 @@
             };
         }
         connect();
+    </script>
+    <script>
+        // Nome do canal da instalação (opcional): substitui o texto padrão do rodapé.
+        fetch('/branding').then(function (r) { return r.json(); }).then(function (b) {
+            if (b.channelName) {
+                document.getElementById('footer').textContent = 'Monitor de SCTE-35 — ' + b.channelName;
+            }
+        }).catch(function () {});
     </script>
 </body>
 </html>

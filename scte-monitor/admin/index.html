@@ -152,6 +152,7 @@
         h2 { font-size: 15px; margin: 0 0 12px; color: #ddd; }
         .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
         .topbar h1 { margin: 0; }
+        .channel-name { font-size: 12px; color: #888; margin-top: 2px; }
         .user-chip { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #bbb; white-space: nowrap; }
         .user-chip a { color: #4aa3ff; cursor: pointer; text-decoration: none; }
         .badge { font-size: 11px; background: #2a2a2a; color: #aaa; padding: 2px 8px; border-radius: 10px; }
@@ -187,7 +188,10 @@
 
     <div class="content">
     <div class="topbar">
-        <h1>Entradas de transmissão</h1>
+        <div>
+            <h1>Entradas de transmissão</h1>
+            <div class="channel-name" id="channelName"></div>
+        </div>
         <div class="user-chip" id="userChip"></div>
     </div>
 
@@ -220,7 +224,7 @@
             <button onclick="createClient()">Cadastrar entrada</button>
         </div>
         <div class="hint">
-            O identificador vira a URL pública (streaming.tvtupi.com.br/&lt;identificador&gt;) e o nome do
+            O identificador vira a URL pública (<span id="hostHint">seu-dominio</span>/&lt;identificador&gt;) e o nome do
             path SRT, e <strong>não pode ser alterado depois</strong>. Nome, etiqueta e descrição podem ser
             editados a qualquer momento. Cada entrada recebe uma porta SRT dedicada.
         </div>
@@ -332,6 +336,14 @@
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
             });
         }
+
+        document.getElementById('hostHint').textContent = window.location.host;
+        fetch('/branding').then(function (r) { return r.json(); }).then(function (b) {
+            if (b.channelName) {
+                document.getElementById('channelName').textContent = b.channelName;
+                document.title = 'Entradas — ' + b.channelName;
+            }
+        }).catch(function () {});
 
         var me = null;
         var ROLE_LABEL = { admin: 'Administrador', operador: 'Operador', super: 'Suporte' };

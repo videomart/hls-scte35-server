@@ -54,7 +54,7 @@ function validateUsername(username) {
     throw new Error('Usuário inválido: use 3-32 caracteres, letras minúsculas, números e hífen, começando e terminando com letra/número.');
   }
   // Reservado: caminhos internos usados pelo próprio servidor.
-  const reserved = ['admin', 'events', 'history', 'hls-live', 'api'];
+  const reserved = ['admin', 'events', 'history', 'hls-live', 'api', 'branding', 'player'];
   if (reserved.includes(username)) {
     throw new Error(`"${username}" é um nome reservado.`);
   }
